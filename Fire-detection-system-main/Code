@@ -1,0 +1,122 @@
+/*
+ * Fire Alarm Security System with NodeMCU
+ * Updated for switch and alarm on ThingSpeak
+ */
+
+#include <ESP8266WiFi.h>
+#include <ESP8266HTTPClient.h>
+
+// WiFi credentials
+const char* ssid = "GITAM";
+const char* password = "Gitam$$123";
+
+// ThingSpeak details
+const char* server = "api.thingspeak.com";
+const char* apiKey = "YOUR_API_KEY_HERE"; // Replace with your ThingSpeak Write API Key
+
+// Pin definitions
+#define LED1 D1
+#define LED2 D2
+#define Buzzer D5
+#define Sensor D0
+
+// Variables
+int systemState = 0; // Tracks the switch state (system ON/OFF)
+int alarmState = 0;  // Tracks the alarm state (alarm ON/OFF)
+unsigned long lastUpdateTime = 0;
+const long updateInterval = 15000; // Update ThingSpeak every 15 seconds
+
+void setup() {
+  Serial.begin(9600);
+
+  // Initialize pin modes
+  pinMode(LED1, OUTPUT);
+  pinMode(LED2, OUTPUT);
+  pinMode(Buzzer, OUTPUT);
+  pinMode(Sensor, INPUT);
+
+  // Connect to Wi-Fi
+  WiFi.begin(ssid, password);
+  Serial.print("Connecting to Wi-Fi");
+  while (WiFi.status() != WL_CONNECTED) {
+    delay(500);
+    Serial.print(".");
+  }
+  Serial.println("\nConnected to Wi-Fi");
+}
+
+void loop() {
+  int sensorState = digitalRead(Sensor);
+
+  // Check the system state and act accordingly
+  if (systemState == 1) { // System is ON
+    if (sensorState == 1) { // No fire detected
+      digitalWrite(LED2, HIGH);  // Turn on LED2
+      digitalWrite(LED1, LOW);   // Turn off LED1
+      if (alarmState == 1) {
+        digitalWrite(Buzzer, LOW); // Turn off buzzer
+        Serial.println("No fire detected. Buzzer is OFF.");
+      }
+    } else if (sensorState == 0) { // Fire detected
+      digitalWrite(LED2, LOW);  // Turn off LED2
+      digitalWrite(LED1, HIGH); // Turn on LED1
+      if (alarmState == 1) {
+        digitalWrite(Buzzer, HIGH); // Turn on buzzer
+        Serial.println("Fire detected! Buzzer is ON.");
+      }
+    }
+  } else {
+    Serial.println("System is OFF. No action taken.");
+  }
+
+  // Send data to ThingSpeak at regular intervals
+  if (millis() - lastUpdateTime > updateInterval) {
+    sendToThingSpeak(sensorState, systemState, alarmState);
+    lastUpdateTime = millis();
+  }
+
+  delay(1000); // Delay for stability
+}
+
+// Function to send data to ThingSpeak
+void sendToThingSpeak(int sensor, int system, int alarm) {
+  if (WiFi.status() == WL_CONNECTED) {
+    HTTPClient http;
+
+    String url = String("http://") + server + "/update?api_key=" + apiKey +
+                 "&field1=" + String(sensor) +
+                 "&field2=" + String(system) +
+                 "&field3=" + String(alarm);
+
+    http.begin(url);
+    int httpCode = http.GET();
+
+    if (httpCode > 0) {
+      Serial.println("Data sent to ThingSpeak successfully!");
+      Serial.println("Response: " + http.getString());
+    } else {
+      Serial.println("Error sending data to ThingSpeak");
+    }
+
+    http.end();
+  } else {
+    Serial.println("Wi-Fi not connected!");
+  }
+}
+
+// Toggle system and alarm manually
+void toggleSystemState(int state) {
+  if (state == 1) { // Switch ON
+    systemState = 1; // System is active
+    alarmState = 1;  // Alarm is enabled
+    Serial.println("System and Alarm are ON");
+  } else { // Switch OFF
+    systemState = 0; // System is inactive
+    alarmState = 0;  // Alarm is disabled
+    Serial.println("System and Alarm are OFF");
+    // Turn off all outputs
+    digitalWrite(Buzzer, LOW);
+    digitalWrite(LED1, LOW);
+    digitalWrite(LED2, LOW);
+  }
+}
